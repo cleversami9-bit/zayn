@@ -1,0 +1,19 @@
+plugins { id 'java' }
+repositories { mavenCentral(); google() }
+dependencies {
+    compileOnly files('/tmp/sdk/android-13/android.jar', '/tmp/mp/jars/tasks-vision.jar', '/tmp/mp/jars/tasks-core.jar')
+    testCompileOnly files('/tmp/sdk/android-13/android.jar', '/tmp/mp/jars/tasks-vision.jar', '/tmp/mp/jars/tasks-core.jar')
+    testRuntimeOnly files('/tmp/sdk/android-13/android.jar', '/tmp/mp/jars/tasks-vision.jar', '/tmp/mp/jars/tasks-core.jar')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.11.1'
+    testImplementation files('libs/monitor.jar', 'libs/tracing.jar')
+}
+java { sourceCompatibility = JavaVersion.VERSION_11; targetCompatibility = JavaVersion.VERSION_11 }
+test {
+    useJUnit()
+    maxHeapSize = '640m'
+    jvmArgs '-XX:MaxMetaspaceSize=256m'
+    systemProperty 'robolectric.logging.enabled', 'true'
+    testLogging { showStandardStreams = true; events 'passed', 'failed', 'skipped' }
+    outputs.upToDateWhen { false }
+}

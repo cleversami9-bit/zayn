@@ -71,6 +71,9 @@ public class RenderHarness {
         EditorScreen screen = new EditorScreen(ctx, new EditorScreen.Listener() {
             public void onRequestPick() { }
             public void onRequestSave() { }
+            public void onRequestShare() { }
+            public void onCropModeChanged(boolean c) { }
+            public void onBrushModeChanged(int m) { }
             public void onParamsChanged(boolean commit) { }
         });
         screen.setOriginal(preview);
@@ -125,6 +128,9 @@ public class RenderHarness {
         EditorScreen empty = new EditorScreen(ctx, new EditorScreen.Listener() {
             public void onRequestPick() { }
             public void onRequestSave() { }
+            public void onRequestShare() { }
+            public void onCropModeChanged(boolean c) { }
+            public void onBrushModeChanged(int m) { }
             public void onParamsChanged(boolean commit) { }
         });
         shoot(empty, "/tmp/shots/00-empty.png");

@@ -45,6 +45,14 @@ public class PhotoView extends View {
 
     public Bitmap getBitmap() { return bitmap; }
 
+    /** Where the photo is actually drawn, in view coordinates. */
+    public boolean getImageRect(RectF out) {
+        Bitmap b = bitmap;
+        if (b == null || b.isRecycled() || getWidth() <= 0 || getHeight() <= 0) return false;
+        fitCenter(b, getWidth(), getHeight(), out);
+        return true;
+    }
+
     @Override
     protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();

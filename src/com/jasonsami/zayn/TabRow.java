@@ -24,9 +24,9 @@ public class TabRow extends View {
     public TabRow(Context c, String[] items) {
         super(c);
         this.items = items;
-        textPaint.setTextSize(Theme.dp(c, 10.5f));
+        textPaint.setTextSize(Theme.dp(c, 9f));
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setLetterSpacing(0.14f);
+        textPaint.setLetterSpacing(0.10f);
         textPaint.setTypeface(Theme.medium());
         barPaint.setColor(Theme.ACCENT);
     }

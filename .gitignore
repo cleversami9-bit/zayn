@@ -1,5 +1,6 @@
 build/
+deps/
 zayn-release.keystore
+_signing/
 *.iml
 .idea/
-_signing/

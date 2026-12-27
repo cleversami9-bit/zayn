@@ -33,6 +33,10 @@ public class MainActivity extends Activity implements EditorScreen.Listener {
     private int generation;
     private boolean rendering;
     private boolean dirty;
+    private boolean cropping;
+    private Mesh mesh;
+    private float[] mask;
+    private int maskW, maskH;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -66,26 +70,59 @@ public class MainActivity extends Activity implements EditorScreen.Listener {
     }
 
     @Override
+    public void onBrushModeChanged(int mode) {
+        // the brush writes straight into params.strokes; nothing extra to wire here
+    }
+
+    @Override
+    public void onCropModeChanged(boolean isCropping) {
+        cropping = isCropping;
+        dirty = true;
+        if (!rendering) pump();
+    }
+
+    @Override
     public void onRequestSave() {
         if (full == null) {
             onRequestPick();
             return;
         }
+        export(false);
+    }
+
+    @Override
+    public void onRequestShare() {
+        if (full == null) {
+            onRequestPick();
+            return;
+        }
+        export(true);
+    }
+
+    @Override
+    public void onParamsChanged(boolean commit) {
+        dirty = true;
+        if (!rendering) pump();
+    }
+
+    /** Renders at full resolution, writes it to the gallery, then either stops or opens the share sheet. */
+    private void export(final boolean share) {
         screen.setBusy(true);
-        screen.setStatus("Rendering full size\u2026");
+        screen.setStatus(share ? "Preparing to share\u2026" : "Rendering full size\u2026");
         final Params p = screen.params.copy();
         worker.execute(new Runnable() {
             public void run() {
                 Bitmap out = null;
                 try {
-                    out = ImageEngine.render(full, p);
+                    out = ImageEngine.render(full, p, true, mesh, mask, maskW, maskH);
                     final Uri uri = SaveUtil.saveJpeg(MainActivity.this, out,
                             "Zayn_" + System.currentTimeMillis() + ".jpg");
                     ui.post(new Runnable() {
                         public void run() {
                             screen.setBusy(false);
-                            screen.setStatus("Saved to Pictures/" + SaveUtil.ALBUM);
-                            toast("Saved to Pictures/" + SaveUtil.ALBUM);
+                            screen.setStatus(share ? "Shared" : "Saved to Pictures/" + SaveUtil.ALBUM);
+                            if (share) openShareSheet(uri);
+                            else toast("Saved to Pictures/" + SaveUtil.ALBUM);
                         }
                     });
                 } catch (final Exception e) {
@@ -103,10 +140,16 @@ public class MainActivity extends Activity implements EditorScreen.Listener {
         });
     }
 
-    @Override
-    public void onParamsChanged(boolean commit) {
-        dirty = true;
-        if (!rendering) pump();
+    private void openShareSheet(Uri uri) {
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("image/jpeg");
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(Intent.createChooser(send, "Share your edit"));
+        } catch (Exception e) {
+            toast("No app to share with");
+        }
     }
 
     // ---- rendering --------------------------------------------------------
@@ -118,9 +161,10 @@ public class MainActivity extends Activity implements EditorScreen.Listener {
         final int gen = ++generation;
         final Params p = screen.params.copy();
         final Bitmap src = preview;
+        final boolean withCrop = !cropping;
         worker.execute(new Runnable() {
             public void run() {
-                final Bitmap out = ImageEngine.render(src, p);
+                final Bitmap out = ImageEngine.render(src, p, withCrop, mesh, mask, maskW, maskH);
                 ui.post(new Runnable() {
                     public void run() {
                         rendering = false;
@@ -161,13 +205,19 @@ public class MainActivity extends Activity implements EditorScreen.Listener {
                 try {
                     final Bitmap loaded = decode(uri);
                     final Bitmap prev = ImageEngine.downscale(loaded, PREVIEW_SIDE);
+                    mesh = Mesh.detect(MainActivity.this, prev);
+                    int mw = 256;
+                    maskW = mw;
+                    maskH = Math.max(1, Math.round(mw * prev.getHeight() / (float) prev.getWidth()));
+                    mask = Segment.mask(MainActivity.this, prev, maskW, maskH);
                     ui.post(new Runnable() {
                         public void run() {
                             full = loaded;
                             preview = prev;
                             screen.setOriginal(prev);
                             screen.setPreview(prev);
-                            screen.setStatus("Original photo");
+                            screen.setStatus(mesh != null && mesh.ok
+                                    ? "Face detected" : "No face found - manual tools still work");
                             dirty = true;
                             if (!rendering) pump();
                             buildThumbs(prev);

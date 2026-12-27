@@ -1,65 +1,96 @@
 # Zayn — retouch studio for Android
 
-Zayn is a photo editor for Android written in Java against the platform APIs, with MediaPipe bundled
-for face and body work. One Activity, no third-party UI libraries, no analytics. Everything is drawn
-by hand on a dark studio surface.
+Zayn is a photo retoucher with a real face mesh and real person segmentation running on the device.
+Fourteen looks, honest light and colour control, face and body shaping driven by 478 landmarks, skin
+and makeup work on the mesh's own contours, and a background pass driven by a segmentation mask.
+One Activity, no third-party UI libraries, no image-loading library, no analytics. Every control is
+drawn by hand on a dark studio surface.
 
-**Current build: 1.2** — `release/Zayn-1.2.apk` (13 MB, versionCode 3, minSdk 24, targetSdk 33,
-package `com.jasonsami.zayn`). Also attached to the
-[releases](https://github.com/cleversami9-bit/zayn/releases) page.
+| Face | Body | Crop |
+| --- | --- | --- |
+| ![](screenshots/shot-face.png) | ![](screenshots/shot-body.png) | ![](screenshots/shot-crop.png) |
 
 ## What it does
 
-- **Presets** — 14 looks (Original, Sand, Midnight, Bloom, Film, Mono, Dusk, Clean, Peach, Sage,
-  Steel, Sunset, Noir, Amber), each with a live thumbnail rendered from your own photo.
+- **14 presets**, each with a live thumbnail rendered from your own photo: Original, Sand, Midnight,
+  Bloom, Film, Mono, Dusk, Clean, Peach, Sage, Steel, Sunset, Noir, Amber.
 - **Light** — exposure, contrast, fade. **Colour** — saturation, warmth.
-- **Face**, driven by a real 478-point face mesh: iris colour (6 lenses plus off), lip colour
-  (5 plus off), face slim, eyes bigger, nose width, chin, forehead, smooth skin, teeth white, eye
-  bright, blush, eye shadow. Iris colour is a subtle tint; it reads faintly on squinting or heavily
-  lined eyes, and it is a tint rather than a new iris.
-- **Body**, driven by a person segmentation mask: waist, longer legs, portrait blur, cut-out with
-  white/black/grey fill, plus a heal brush and a liquify brush for whatever the mesh misses.
-- **Crop** — draggable frame, thirds grid, Free / 1:1 / 4:5 / 16:9 / 9:16, rotate 90, flip, reset.
-  Undo and redo. Share to the system sheet. Save to `Pictures/Zayn`. Hold the photo to compare.
+- **Face**, anchored on the 478-point mesh: iris colour (6 lenses plus off, pupil and highlight
+  preserved), lip colour (5 plus off), face slim, eyes bigger, nose width, chin, forehead, smooth
+  skin, teeth white, eye bright, blush, eye shadow.
+- **Body**: waist and longer legs, both read off the person mask — the narrowest row in the torso is
+  taken as the waist — plus portrait blur, cut-out with a white, black or grey fill, and a heal brush
+  and a liquify brush for whatever the models miss.
+- **Crop**: draggable frame with thirds grid, Free / 1:1 / 4:5 / 16:9 / 9:16, rotate 90, flip, reset.
+- Undo and redo across every change, share to the system sheet, save to `Pictures/Zayn`, hold the
+  photo to compare with the original.
 
-## Why the APK is 13 MB
+## The models
 
-It bundles MediaPipe tasks-vision 0.10.14 for `arm64-v8a` and `armeabi-v7a`, plus
-`face_landmarker.task` (3.6 MB) and `selfie.tflite` (244 KB). There is no `x86_64` library, so this
-is a phone build: it will not run on an x86_64 emulator.
+Bundled as assets and run on the device through MediaPipe Tasks:
+
+- `face_landmarker.task` (3.6 MB) — 478-point face mesh, used for every face-aware effect.
+- `selfie_segmenter.tflite` (244 KB) — person versus background, used for the background blur, the
+  cut-out and the body shaping.
+
+`build.sh` downloads `com.google.mediapipe:tasks-vision` and `tasks-core` (0.10.14) plus both models
+on first run; none of that is committed.
+
+## How the pipeline works
+
+Warp and beauty run first, in the photo's own coordinates, so the mesh lines up: an inverse-mapped
+set of elliptical scale fields for shaping, then one pixel pass for the skin, makeup and background
+work. Then geometry (rotate, flip, crop), then a `ColorMatrix` grade, then the retouch pass
+(separable box blur, edge-aware smoothing, glow, unsharp mask). Previews render at 1080 px on a worker
+thread with stale requests dropped; exports render at up to 2400 px.
+
+Photos come in through the system picker, so no storage permission is needed on Android 10+.
 
 ## Build
 
+No Gradle. A JDK 11+ and an Android SDK with `build-tools;33.0.2` and `platforms;android-33`:
+
 ```bash
-export ANDROID_HOME=/path/to/android-sdk   # build-tools;33.0.2, platforms;android-33
-./build.sh                                 # -> build/Zayn-1.2.apk
+export ANDROID_HOME=/path/to/android-sdk
+./build.sh          # -> build/Zayn-1.2.apk
 ```
 
-`build.sh` runs `aapt2 compile/link`, `javac`, `d8`, `zipalign`, then signs with a self-signed
-release key (created on first run, gitignored).
+- package `com.jasonsami.zayn`, version 1.2 (3)
+- minSdk 24, targetSdk 33
+- 13 MB, arm64-v8a and armeabi-v7a (no x86_64, so not an emulator build)
 
 ## What has been verified, and what has not
 
-- The APK is signed and structurally valid: `apksigner verify` passes on the build machine, the
-  archive carries `META-INF/ZAYN.RSA`, and the manifest declares the launcher activity.
-- Every effect was checked against real model output on real photographs: the face mesh and the
-  segmentation mask produce the warps and fills the sliders promise, and the pixels were inspected.
-- **Not verified: installation on a physical handset**, and the `MediaStore` save on a device. There
-  is no Android device and no KVM on the machine this was built on, so those two steps are the gap.
+Verified:
 
-## Source status
+- The APK is signed and structurally valid: `apksigner verify` passes, the launcher activity is
+  declared, `classes.dex` carries MediaPipe's `FaceLandmarker` and `ImageSegmenter`, and
+  `lib/` and `assets/` hold the native libraries and both models.
+- Every effect was executed and rendered: the same two models were run on the test photos, their
+  real landmark and mask output was pushed through this app's own Java code in the harness, and the
+  resulting pixels were inspected one effect at a time — teeth, lips, blush, eye shadow, face slim,
+  eyes bigger, iris, heal, portrait blur, cut-out and the body shaping all visibly change the image.
 
-`src/` in this tree is the 1.0 source (four tool tabs: Presets, Light, Color, Retouch). The 1.2
-changes — crop, undo and redo, share, and the face and body passes — are in `release/Zayn-1.2.apk`
-but are not committed here yet. `release/Zayn-1.0.apk` is kept as the first published build.
+Not verified:
 
-## Layout (1.0 tree)
+- The Java call into MediaPipe's native inference has never run on a device or emulator; there was
+  no Android hardware and no KVM on the machine this was built on.
+- Installation on a handset, and the `MediaStore` save.
+- Iris colour is subtle on squinting or heavily lined eyes; it lands on the iris when the eye is open.
+
+## Layout
 
 ```
 src/com/jasonsami/zayn/
-  MainActivity.java     activity, picker, worker threads, save
+  MainActivity.java     activity, picker, worker threads, mesh and mask detection, save and share
   EditorScreen.java     the whole UI, built in code
-  ImageEngine.java      colour matrix + blur + retouch passes
+  ImageEngine.java      pipeline: warp, beauty, geometry, grade, retouch
+  Mesh.java             MediaPipe FaceLandmarker wrapper, 478 landmarks
+  Segment.java          MediaPipe ImageSegmenter wrapper, person mask
+  Shapes.java           landmark and silhouette to warp operations
+  FaceFx.java           teeth, eyes, iris, lips, blush, shadow, heal, background
+  Warp.java             inverse-mapped local scale and drag fields
+  CropView.java         draggable crop frame
   PhotoView.java        the preview canvas
   SliderView.java       hand-drawn slider
   PresetStrip.java      live thumbnails
@@ -68,6 +99,10 @@ src/com/jasonsami/zayn/
   Params.java, Preset.java, Theme.java, Ui.java
 res/                    launcher icon, theme, strings
 harness/                headless render harness used for the screenshots
-screenshots/            harness output
-release/                signed APKs
 ```
+
+## Releases
+
+`release/Zayn-1.2.apk` is the current build (13 MB, versionCode 3, signed with the project key); it is
+also attached to [releases](https://github.com/cleversami9-bit/zayn/releases). `release/Zayn-1.0.apk`
+is kept as the first published build.

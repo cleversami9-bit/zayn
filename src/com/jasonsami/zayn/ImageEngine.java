@@ -3,6 +3,7 @@ package com.jasonsami.zayn;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrix;
+import android.graphics.Matrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 
@@ -14,11 +15,94 @@ public final class ImageEngine {
     private ImageEngine() {}
 
     public static Bitmap render(Bitmap src, Params p) {
-        Bitmap base = colorPass(src, p);
+        return render(src, p, true, null, null, 0, 0);
+    }
+
+    /** includeCrop=false renders the rotated frame only, for the crop overlay. */
+    public static Bitmap render(Bitmap src, Params p, boolean includeCrop) {
+        return render(src, p, includeCrop, null, null, 0, 0);
+    }
+
+    /** The full pipeline: warp, beauty, geometry, grade, retouch. */
+    public static Bitmap render(Bitmap src, Params p, boolean includeCrop,
+                                Mesh mesh, float[] mask, int mw, int mh) {
+        Bitmap work = src;
+        if (p.hasWarp()) {
+            Warp warp = new Warp();
+            Shapes.build(warp, mesh, p, mask, mw, mh);
+            if (!warp.isEmpty()) {
+                Bitmap t = warp.apply(work);
+                if (t != work) work = t;
+            }
+        }
+        if (p.hasBeauty()) {
+            Bitmap t = beautyPass(work, p, mesh, mask, mw, mh);
+            if (t != work) work = t;
+        }
+        Bitmap geo = geometryPass(work, p, includeCrop);
+        Bitmap base = colorPass(geo, p);
+        if (geo != work && geo != src) geo.recycle();
         if (!p.needsRetouch()) return base;
         Bitmap out = retouchPass(base, p);
         base.recycle();
         return out;
+    }
+
+    private static Bitmap beautyPass(Bitmap bmp, Params p, Mesh mesh, float[] mask, int mw, int mh) {
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        int[] px = new int[w * h];
+        bmp.getPixels(px, 0, w, 0, 0, w, h);
+        FaceFx.eyeBright(px, w, h, mesh, p.eyeBright);
+        FaceFx.eyeColour(px, w, h, mesh, p.eyeColourAmt, p.eyeColour);
+        FaceFx.eyeShadow(px, w, h, mesh, p.eyeShadow, p.shadowColour);
+        FaceFx.teeth(px, w, h, mesh, p.teeth);
+        FaceFx.lips(px, w, h, mesh, p.lips, p.lipColour);
+        FaceFx.blush(px, w, h, mesh, p.blush, p.blushColour);
+        FaceFx.blemish(px, w, h, p.strokes, p.blemish);
+        int fr = 250, fg = 250, fb = 248;
+        if (p.bgFill == 1) { fr = 10; fg = 10; fb = 12; }
+        else if (p.bgFill == 2) { fr = 120; fg = 124; fb = 128; }
+        FaceFx.background(px, w, h, mask, mw, mh, p.bgBlur, p.bgCut, fr, fg, fb);
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        out.setPixels(px, 0, w, 0, 0, w, h);
+        return out;
+    }
+
+    private static Bitmap renderLegacy(Bitmap src, Params p, boolean includeCrop) {
+        Bitmap geo = geometryPass(src, p, includeCrop);
+        Bitmap base = colorPass(geo, p);
+        if (geo != src) geo.recycle();
+        if (!p.needsRetouch()) return base;
+        Bitmap out = retouchPass(base, p);
+        base.recycle();
+        return out;
+    }
+
+    private static Bitmap geometryPass(Bitmap src, Params p, boolean includeCrop) {
+        Bitmap work = src;
+        if (p.rotation != 0 || p.flip) {
+            Matrix m = new Matrix();
+            if (p.flip) m.postScale(-1f, 1f);
+            if (p.rotation != 0) m.postRotate(p.rotation);
+            Bitmap t = Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+            if (t != src) work = t;
+        }
+        if (includeCrop && p.hasCrop()) {
+            int w = work.getWidth();
+            int h = work.getHeight();
+            int x = Math.round(p.cropL * w);
+            int y = Math.round(p.cropT * h);
+            int cw = Math.max(1, Math.round((p.cropR - p.cropL) * w));
+            int ch = Math.max(1, Math.round((p.cropB - p.cropT) * h));
+            x = Math.max(0, Math.min(w - 1, x));
+            y = Math.max(0, Math.min(h - 1, y));
+            cw = Math.min(cw, w - x);
+            ch = Math.min(ch, h - y);
+            Bitmap c = Bitmap.createBitmap(work, x, y, cw, ch);
+            if (work != src && c != work) work.recycle();
+            work = c;
+        }
+        return work;
     }
 
     private static Bitmap colorPass(Bitmap src, Params p) {
