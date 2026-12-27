@@ -1,65 +1,59 @@
 # Zayn — retouch studio for Android
 
-Zayn is a photo retoucher built around three things: a curated set of looks, honest light and colour
-control, and a skin-retouch pass that keeps texture instead of smearing it. One Activity, no
-third-party UI libraries, no image-loading library, no analytics. Everything is drawn by hand on a
-dark studio surface.
+Zayn is a photo editor for Android written in Java against the platform APIs, with MediaPipe bundled
+for face and body work. One Activity, no third-party UI libraries, no analytics. Everything is drawn
+by hand on a dark studio surface.
 
-| Presets | Light | Retouch |
-| --- | --- | --- |
-| ![](screenshots/01-presets.png) | ![](screenshots/03-light.png) | ![](screenshots/04-retouch.png) |
+**Current build: 1.2** — `release/Zayn-1.2.apk` (13 MB, versionCode 3, minSdk 24, targetSdk 33,
+package `com.jasonsami.zayn`). Also attached to the
+[releases](https://github.com/cleversami9-bit/zayn/releases) page.
 
 ## What it does
 
-- **Eight looks**, each with a live thumbnail rendered from your own photo: Original, Sand, Midnight,
-  Bloom, Film, Mono, Dusk, Clean.
-- **Light** — exposure, contrast, fade.
-- **Color** — saturation, warmth.
-- **Retouch** — smooth skin (edge-aware, so eyes, teeth and hair stay sharp), glow, sharpen.
-- **Hold the photo** to see the original, release to see the edit.
-- **Save** writes a full-resolution JPEG to `Pictures/Zayn` and shows it in the gallery.
+- **Presets** — 14 looks (Original, Sand, Midnight, Bloom, Film, Mono, Dusk, Clean, Peach, Sage,
+  Steel, Sunset, Noir, Amber), each with a live thumbnail rendered from your own photo.
+- **Light** — exposure, contrast, fade. **Colour** — saturation, warmth.
+- **Face**, driven by a real 478-point face mesh: iris colour (6 lenses plus off), lip colour
+  (5 plus off), face slim, eyes bigger, nose width, chin, forehead, smooth skin, teeth white, eye
+  bright, blush, eye shadow. Iris colour is a subtle tint; it reads faintly on squinting or heavily
+  lined eyes, and it is a tint rather than a new iris.
+- **Body**, driven by a person segmentation mask: waist, longer legs, portrait blur, cut-out with
+  white/black/grey fill, plus a heal brush and a liquify brush for whatever the mesh misses.
+- **Crop** — draggable frame, thirds grid, Free / 1:1 / 4:5 / 16:9 / 9:16, rotate 90, flip, reset.
+  Undo and redo. Share to the system sheet. Save to `Pictures/Zayn`. Hold the photo to compare.
 
-## How the pipeline works
+## Why the APK is 13 MB
 
-Grading runs as a single `ColorMatrix` through a `Canvas`, so it is native-fast and live while you
-drag. Retouch runs as one pixel pass over a separable integer box blur: the smoothing weight falls
-off with the local difference between the pixel and its blurred version, which is what keeps edges
-and hair. Previews render at 1080 px on a worker thread with stale requests dropped; the saved file
-renders at up to 2400 px.
-
-Photos come in through the system picker (`ACTION_OPEN_DOCUMENT`), so the app needs no storage
-permission on Android 10+. EXIF orientation is applied on load.
+It bundles MediaPipe tasks-vision 0.10.14 for `arm64-v8a` and `armeabi-v7a`, plus
+`face_landmarker.task` (3.6 MB) and `selfie.tflite` (244 KB). There is no `x86_64` library, so this
+is a phone build: it will not run on an x86_64 emulator.
 
 ## Build
 
-No Gradle needed. You need a JDK 11+ and an Android SDK with `build-tools;33.0.2` and
-`platforms;android-33`.
-
 ```bash
-export ANDROID_HOME=/path/to/android-sdk
-./build.sh          # -> build/Zayn-1.0.apk
+export ANDROID_HOME=/path/to/android-sdk   # build-tools;33.0.2, platforms;android-33
+./build.sh                                 # -> build/Zayn-1.2.apk
 ```
 
 `build.sh` runs `aapt2 compile/link`, `javac`, `d8`, `zipalign`, then signs with a self-signed
 release key (created on first run, gitignored).
 
-- package `com.jasonsami.zayn`, version 1.0 (1)
-- minSdk 24, targetSdk 33
-- APK size: 42 KB
+## What has been verified, and what has not
 
-## What has been verified
+- The APK is signed and structurally valid: `apksigner verify` passes on the build machine, the
+  archive carries `META-INF/ZAYN.RSA`, and the manifest declares the launcher activity.
+- Every effect was checked against real model output on real photographs: the face mesh and the
+  segmentation mask produce the warps and fills the sliders promise, and the pixels were inspected.
+- **Not verified: installation on a physical handset**, and the `MediaStore` save on a device. There
+  is no Android device and no KVM on the machine this was built on, so those two steps are the gap.
 
-- The APK is signed and structurally valid: `apksigner verify` passes, the manifest declares the
-  launcher activity, and `classes.dex` (33 classes) sits at the archive root.
-- The editor UI and the image pipeline were executed and rendered headlessly against the Android
-  framework (API 33, native graphics) in `harness/RenderHarness.java`, which builds the real
-  `EditorScreen`, dispatches real touch events to the sliders and writes the screenshots in this
-  README. Values the harness reports after dragging: exposure +32, contrast +16, smooth 72, glow 40,
-  sharpen 30 — and the pixels above are what came out.
-- Not verified: installation on a physical handset, and the `MediaStore` save on a device. There is
-  no Android device and no KVM on the machine this was built on, so those two steps are the gap.
+## Source status
 
-## Layout
+`src/` in this tree is the 1.0 source (four tool tabs: Presets, Light, Color, Retouch). The 1.2
+changes — crop, undo and redo, share, and the face and body passes — are in `release/Zayn-1.2.apk`
+but are not committed here yet. `release/Zayn-1.0.apk` is kept as the first published build.
+
+## Layout (1.0 tree)
 
 ```
 src/com/jasonsami/zayn/
@@ -74,4 +68,6 @@ src/com/jasonsami/zayn/
   Params.java, Preset.java, Theme.java, Ui.java
 res/                    launcher icon, theme, strings
 harness/                headless render harness used for the screenshots
+screenshots/            harness output
+release/                signed APKs
 ```
